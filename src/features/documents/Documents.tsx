@@ -1,0 +1,34 @@
+import {useState} from 'react'
+import {useSearchParams} from 'react-router-dom'
+import {Archive,Copy,Download,Plus,Printer} from 'lucide-react'
+import {Badge,ButtonLink,Confirm,DataForm,DataTable,Modal,TextSearch,Title,matches,notify,perform,type Field,type FormValues} from '../../components/ui'
+import {useCabinet} from '../../hooks/useCabinet'
+import {archiveDocument,saveRow} from '../../services/mockApi'
+import {exportPDF} from '../../lib/export'
+import {documentTypes,type Document} from '../../types'
+import {formatDate,today} from '../../utils/format'
+export function DocumentPreview({item,onClose,editable=false,onEdit,onArchive,onDuplicate}:{item:Document;onClose:()=>void;editable?:boolean;onEdit?:()=>void;onArchive?:()=>void;onDuplicate?:()=>void}){
+  const {list,tenant,allowed}=useCabinet()
+  const name=list('patients').find(p=>p.id===item.patientId)?.name||'Patient'
+  const doctor=list('users').find(p=>p.id===item.doctorId)?.name||'Médecin'
+  const report={title:item.title,headers:['Élément','Informations'],rows:[['Cabinet',tenant?.name||'MEDI'],['Adresse',tenant?.address||''],['Médecin',doctor],['Patient',name],['Date',formatDate(item.date)],['Type',item.type],['Contenu',item.body],['Signature','................................................']]}
+  return <Modal title="Aperçu du document" onClose={onClose} drawer><div className="actions modal-toolbar">{allowed('documents','export')&&<button className="btn primary" onClick={()=>void perform(()=>exportPDF(report),'Document téléchargé')}><Download size={16}/>PDF</button>}<button className="btn secondary" onClick={()=>window.print()}><Printer size={16}/>Imprimer</button>{editable&&<button className="btn secondary" onClick={onEdit}>Modifier</button>}{onDuplicate&&<button className="btn secondary" onClick={onDuplicate}><Copy size={15}/>Dupliquer</button>}{onArchive&&<button className="btn secondary" onClick={onArchive}><Archive size={15}/>Archiver</button>}</div>
+  <article className="print-sheet document"><div className="document-mark">DOCUMENT DE DÉMONSTRATION</div>{tenant?.logo&&<img className="clinic-logo" src={tenant.logo} alt={'Logo '+tenant.name}/>}<h2>{tenant?.name||'MEDI'}</h2><p>{tenant?.address} · {tenant?.city}</p><p>{doctor}</p><hr/><h3>{item.type}</h3><strong>{item.title}</strong><p>{name} · {formatDate(item.date)}</p><p className="preline document-body">{item.body}</p><div className="signature">Signature du médecin</div></article></Modal>
+}
+export default function Documents({prescriptions=false}:{prescriptions?:boolean}){
+  const {list,allowed,user}=useCabinet(),[search,setSearch]=useState(''),[types,setTypes]=useState(''),[params,setParams]=useSearchParams(),[edit,setEdit]=useState<Document>(),[clone,setClone]=useState<Document>(),[archive,setArchive]=useState<Document>(),[template,setTemplate]=useState('')
+  const patients=list('patients').filter(p=>!p.archived), staff=list('users').filter(u=>u.active&&['CABINET_OWNER','DOCTOR'].includes(u.role)),templates=list('templates')
+  const all=list('documents').filter(d=>!d.archived),opened=all.find(d=>d.id===params.get('open'))
+  const title=prescriptions?'Ordonnances':'Documents'
+  const url=prescriptions?'/prescriptions':'/documents'
+  const name=(id:string)=>patients.find(p=>p.id===id)?.name||'Patient'
+  const fields:Field[]=[{key:'title',label:'Titre',required:true,wide:true},{key:'type',label:'Type',type:'select',required:true,options:prescriptions?['Ordonnance']:documentTypes},{key:'date',label:'Date',type:'date',required:true},{key:'patientId',label:'Patient',type:'select',required:true,options:patients.map(p=>({label:p.name,value:p.id}))},{key:'doctorId',label:'Médecin',type:'select',required:true,options:staff.map(u=>({label:u.name,value:u.id}))},{key:'body',label:'Contenu saisi par le médecin',type:'textarea',required:true},{key:'shared',label:'Partager dans le portail patient',type:'checkbox'}]
+  const base=clone?{...clone,title:'Copie · '+clone.title}:edit
+  const initial={type:prescriptions?'Ordonnance':documentTypes[1],date:today(),doctorId:user?.id||'',patientId:params.get('patient')||'',shared:false,...base,...(template?{body:templates.find(t=>t.id===template)?.body||''}:{})}
+  const close=()=>{setEdit(undefined);setClone(undefined);setTemplate('');setParams({})}
+  return <><Title title={title} description="Créez et exportez des documents médicaux de démonstration." actions={allowed('documents','create')&&<ButtonLink kind="primary" to={url+'?new=1'}><Plus size={18}/>{prescriptions?'Nouvelle ordonnance':'Nouveau document'}</ButtonLink>}/>
+  <section className="card"><div className="toolbar"><TextSearch value={search} onChange={setSearch} placeholder="Document ou patient…"/>{!prescriptions&&<select aria-label="Type de document" value={types} onChange={e=>setTypes(e.target.value)}><option value="">Tous les types</option>{documentTypes.map(t=><option key={t}>{t}</option>)}</select>}</div><DataTable rows={all.filter(d=>(prescriptions?d.type==='Ordonnance':!types||d.type===types)&&matches(search,d.title,name(d.patientId))).sort((a,b)=>b.date.localeCompare(a.date))} columns={[{label:'Document',read:d=><strong>{d.title}</strong>},{label:'Patient',read:d=>name(d.patientId)},{label:'Date',read:d=>formatDate(d.date)},{label:'Partage',read:d=><Badge tone={d.shared?'green':'gray'}>{d.shared?'Partagé':'Interne'}</Badge>},{label:'Actions',read:d=><button className="link-action" onClick={()=>setParams({open:d.id})}>Aperçu</button>}]}/></section>
+  {opened&&!edit&&!clone&&!archive&&<DocumentPreview item={opened} onClose={close} editable={allowed('documents','update')} onEdit={()=>setEdit(opened)} onDuplicate={allowed('documents','create')?()=>setClone(opened):undefined} onArchive={allowed('documents','archive')?()=>setArchive(opened):undefined}/>}
+  {(edit&&allowed('documents','update')||(clone||params.has('new'))&&allowed('documents','create'))&&<Modal title={edit?'Modifier le document':prescriptions?'Nouvelle ordonnance':'Nouveau document'} drawer onClose={close}><p className="info-box">DOCUMENT DE DÉMONSTRATION</p>{templates.length>0&&<label className="field"><span>Appliquer un modèle</span><select value={template} onChange={e=>setTemplate(e.target.value)}><option value="">Brouillon libre</option>{templates.map(t=><option value={t.id} key={t.id}>{t.title}</option>)}</select></label>}<DataForm key={(base?.id||'new')+template} fields={fields} initial={initial as unknown as FormValues} onCancel={close} onSubmit={async v=>{const item=await saveRow('documents',{...v,archived:false} as never,edit?.id);notify('Document enregistré');close();setParams({open:item.id})}}/></Modal>}
+  {archive&&<Confirm title="Archiver le document" body={archive.title} onClose={()=>setArchive(undefined)} onConfirm={async()=>{await perform(()=>archiveDocument(archive.id));setArchive(undefined);close()}}/>}</>
+}

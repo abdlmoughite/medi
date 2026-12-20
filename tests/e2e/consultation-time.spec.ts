@@ -1,0 +1,20 @@
+import {test,expect} from '@playwright/test'
+
+test('le chrono suit le patient après rechargement et alimente sa moyenne',async({page})=>{
+  await page.goto('/waiting-room')
+  const card=page.locator('.kanban-item').filter({hasText:'Démarrer'}).first()
+  const name=await card.locator('.person strong').innerText()
+  await card.getByText('Démarrer').click()
+  const timer=page.locator('.modal-toolbar').getByRole('timer')
+  await expect(timer).toHaveText(/^00:00:0[1-9]$/)
+  await page.reload()
+  await expect(timer).toHaveText(/^00:00:0[1-9]$/)
+  await page.goto('/waiting-room')
+  const patient=page.locator('.kanban-item').filter({hasText:name})
+  await patient.getByText('Terminer').click()
+  await expect(patient.getByText(/Durée moyenne de consultation/)).toBeVisible()
+  await expect(patient.getByRole('timer')).toHaveCount(0)
+  const duration=await patient.locator('.consultation-time bdi').allTextContents()
+  expect(duration).toHaveLength(2)
+  expect(duration[0]).toBe(duration[1])
+})

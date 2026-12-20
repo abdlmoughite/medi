@@ -1,0 +1,17 @@
+import {useState} from 'react'
+import {Check,CreditCard,Download} from 'lucide-react'
+import {Badge,Confirm,DataTable,Title,perform} from '../../components/ui'
+import {useCabinet} from '../../hooks/useCabinet'
+import {planChange,renewSubscription,subscriptionCharge} from '../../services/mockApi'
+import {exportPDF} from '../../lib/export'
+import {formatDate,money} from '../../utils/format'
+export default function Subscription(){
+  const {data,tenant,list,allowed}=useCabinet(),[action,setAction]=useState(''),[target,setTarget]=useState('')
+  if(!tenant)return null
+  const tenantId=tenant.id,clinicName=tenant.name,plan=data.plans.find(p=>p.id===tenant.planId)!,history=list('saasPayments'),users=list('users').filter(u=>u.active&&u.role!=='PATIENT').length
+  return <><Title title="Abonnement" description="Consultez votre offre, vos quotas et votre historique de paiements." actions={allowed('subscription','update')&&<button className="btn primary" onClick={()=>setAction('pay')}><CreditCard size={16}/>Simuler un paiement</button>}/>
+  <section className="card padded"><div className="section-heading"><div><h2>{plan.name}</h2><p>Renouvellement · {formatDate(tenant.renewal)}</p></div><Badge>{tenant.status}</Badge></div><div className="stat-strip subscription-metrics">{[['Prix mensuel',money(plan.price)],['Comptes actifs',users+' / '+plan.users],['Quota MEDI AI',tenant.aiUses+' / '+plan.quota],['Stockage autorisé',plan.storage+' Go']].map(([k,v])=><div key={k}><small>{k}</small><strong>{v}</strong></div>)}</div>{allowed('subscription','update')&&<button className="btn secondary" onClick={()=>setAction('renew')}>{tenant.renew?'Annuler le renouvellement':'Réactiver le renouvellement'}</button>}</section>
+  <div className="pricing-grid section-gap">{data.plans.map(p=><article className={'card pricing '+(p.id===plan.id?'featured':'')} key={p.id}><h3>{p.name}</h3><strong>{money(p.price)}<small> / mois</small></strong>{p.features.split(',').map(f=><p key={f}><Check size={15}/>{f.trim()}</p>)}<p>Limite de {p.patients} patients</p><button className="btn secondary" disabled={p.id===plan.id||!allowed('subscription','update')} onClick={()=>{setTarget(p.id);setAction('plan')}}>{p.id===plan.id?'Offre actuelle':'Changer d’offre'}</button></article>)}</div>
+  <section className="card section-gap"><div className="card-heading"><h2>Historique des paiements</h2></div><DataTable rows={history} columns={[{label:'Date',read:p=>formatDate(p.date)},{label:'Offre',read:p=>data.plans.find(i=>i.id===p.planId)?.name||p.planId},{label:'Montant',read:p=>money(p.amount)},{label:'Facture',read:p=>p.tenantId===tenantId&&<button className="link-action" onClick={()=>void perform(()=>exportPDF({title:'Abonnement MEDI · '+formatDate(p.date),headers:['Élément','Valeur'],rows:[['Cabinet',clinicName],['Offre',p.planId],['Montant',money(p.amount)]]}),'PDF téléchargé')}><Download size={14}/>PDF</button>}]}/></section>
+  {action&&<Confirm title={action==='pay'?'Simuler le paiement':action==='plan'?'Changer d’offre':'Modifier le renouvellement'} body={action==='pay'?money(subscriptionCharge(plan,tenant)):action==='plan'?data.plans.find(p=>p.id===target)?.name:tenant.renew?'Le renouvellement automatique sera désactivé.':'Le renouvellement automatique sera réactivé.'} onClose={()=>setAction('')} onConfirm={async()=>{const result=await perform(()=>action==='plan'?planChange(target):renewSubscription(action==='pay'));if(result)setAction('')}}/>}</>
+}
